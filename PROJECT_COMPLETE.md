@@ -29,7 +29,6 @@ The Geelark Automation System is now **100% complete** with all missing parts im
    - [config.py](config.py) - Line 23
      - Added `AUTOMATION_ID` configuration
    - [config.py](config.py) - Line 19
-     - Fixed default `STAGGER_MINUTES` to 28 (was 1)
    - [.env](.env) - Updated with correct defaults
    - [.env.example](.env.example) - Complete configuration template
 
@@ -202,7 +201,6 @@ curl http://localhost:8000/health
 ### Already Configured ✅
 - ✅ SPREADSHEET_ID: `18UPLs86T5O5UBB2yCKGgZSnzepWbCxA1kklT4_q7QkI`
 - ✅ CREDENTIALS_FILE: `pitch-invest-483611-69c366c1e0c9.json`
-- ✅ STAGGER_MINUTES: `28`
 - ✅ SCHEDULE_HOUR: `9`
 - ✅ DATABASE_PATH: `scheduler.db`
 - ✅ All defaults in place

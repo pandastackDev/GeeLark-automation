@@ -139,7 +139,6 @@ GET /scheduler/status
   "status": "running",
   "active_phones": 50,
   "phone_tags": ["phone1", "phone2", ...],
-  "stagger_minutes": 28
 }
 ```
 
@@ -161,7 +160,6 @@ All settings in `config.py` can be overridden via environment variables:
 |----------|---------|-------------|
 | `SPREADSHEET_ID` | - | Google Sheet ID |
 | `SHEET_NAME` | Usernames | Sheet tab name |
-| `STAGGER_MINUTES` | 28 | Minutes between phone starts |
 | `SCHEDULE_HOUR` | 9 | Daily start hour (24h format) |
 | `MAX_PHONES` | 50 | Maximum phones to schedule |
 | `MAX_RETRIES` | 3 | Retry attempts on failure |

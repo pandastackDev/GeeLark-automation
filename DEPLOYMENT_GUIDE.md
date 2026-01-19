@@ -186,7 +186,6 @@ GEELARK_AUTH_TOKEN=your_token
 
 # Optional (defaults shown)
 SHEET_NAME=Usernames
-STAGGER_MINUTES=28
 SCHEDULE_HOUR=9
 MAX_PHONES=50
 DATABASE_PATH=scheduler.db

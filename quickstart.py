@@ -85,7 +85,6 @@ def main():
     check_env_var("CREDENTIALS_FILE", required=True)
     check_env_var("GEELARK_AUTH_TOKEN", required=True)
     check_env_var("GEELARK_API_URL", required=True)
-    check_env_var("STAGGER_MINUTES", required=False)
     
     # Database check
     print_section("🗄️  Database")

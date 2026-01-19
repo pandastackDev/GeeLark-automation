@@ -10,6 +10,3 @@ google-auth-oauthlib>=1.1.0
 
 # HTTP requests
 requests>=2.31.0
-
-# Microsoft Graph (for SharePoint project)
-msal>=1.24.0

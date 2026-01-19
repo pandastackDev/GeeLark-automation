@@ -1,0 +1,160 @@
+================================================================================
+                    GEELARK AUTOMATION SCHEDULE REPORT
+                    Generated: 2026-01-19 09:36:09 UTC
+================================================================================
+
+OVERALL STATISTICS
+------------------
+Total Tasks Scheduled: 59
+Total Accounts: 3
+First Task: 2026-01-20 18:02:00 UTC (States tag)
+Last Task: 2026-01-20 23:55:00 UTC (M2 tag)
+Duration: ~5.9 hours
+
+================================================================================
+ACCOUNT 1 (App ID: 7M09S0ZFHAJHK7LCI7K62NW4)
+================================================================================
+
+Tag: States
+-----------
+Time Window: 18:00 - 21:00 UTC
+Devices Found: 20
+Tasks Scheduled: 20
+Status: ✅ Active
+
+Tag: M2
+-------
+Time Window: 21:00 - 23:00 UTC
+Devices Found: 6
+Tasks Scheduled: 6
+Status: ✅ Active
+
+Tag: M3
+-------
+Time Window: 23:00 - 01:00 UTC
+Devices Found: 9
+Tasks Scheduled: 9
+Status: ✅ Active
+
+Account 1 Summary:
+- Total Devices: 35
+- Total Tasks: 35
+- Pagination: 4 pages (10+10+10+5 devices)
+- Status: ✅ All devices fetched successfully
+
+================================================================================
+ACCOUNT 2 (App ID: 1TQ249S4YHMT2JISMSU6AF2B)
+================================================================================
+
+Tag: Ashley
+-----------
+Time Window: 19:00 - 23:00 UTC
+Devices Found: 12 (with "Ashley" tag)
+Tasks Scheduled: 12
+Status: ✅ Active
+
+Note: Total devices in account: 20
+      - 12 devices have "Ashley" tag
+      - 8 devices have other tags (Ashley 13-20, no tag)
+
+Account 2 Summary:
+- Total Devices: 20
+- Total Tasks: 12
+- Pagination: 2 pages (10+10 devices)
+- Status: ✅ All devices fetched successfully
+
+================================================================================
+ACCOUNT 3 (App ID: GACA34P6BBX70X7777NFPDDZ)
+================================================================================
+
+Tag: Summer
+-----------
+Time Window: 18:00 - 21:00 UTC
+Devices Found: 12
+Tasks Scheduled: 12
+Status: ✅ Active
+
+Tag: Dani
+---------
+Time Window: 21:00 - 01:00 UTC
+Devices Found: 0
+Tasks Scheduled: 0
+Status: ⚠️  No devices found with this tag
+
+Account 3 Summary:
+- Total Devices: 12
+- Total Tasks: 12
+- Pagination: 2 pages (10+2 devices)
+- Status: ✅ All devices fetched successfully
+
+================================================================================
+PAGINATION STATUS
+================================================================================
+
+✅ Account 1: 4 pages successfully fetched (35 devices total)
+   - Page 1: 10 devices
+   - Page 2: 10 devices
+   - Page 3: 10 devices
+   - Page 4: 5 devices
+
+✅ Account 2: 2 pages successfully fetched (20 devices total)
+   - Page 1: 10 devices
+   - Page 2: 10 devices
+
+✅ Account 3: 2 pages successfully fetched (12 devices total)
+   - Page 1: 10 devices
+   - Page 2: 2 devices
+
+Total API Calls: 8 pages across 3 accounts
+Status: ✅ All pagination working correctly
+
+================================================================================
+TASK DISTRIBUTION BY TIME WINDOW
+================================================================================
+
+18:00 - 21:00 UTC:
+- Account 1, States: 20 tasks
+- Account 3, Summer: 12 tasks
+- Subtotal: 32 tasks
+
+19:00 - 23:00 UTC:
+- Account 2, Ashley: 12 tasks
+- Subtotal: 12 tasks
+
+21:00 - 23:00 UTC:
+- Account 1, M2: 6 tasks
+- Subtotal: 6 tasks
+
+23:00 - 01:00 UTC:
+- Account 1, M3: 9 tasks
+- Subtotal: 9 tasks
+
+================================================================================
+SYSTEM STATUS
+================================================================================
+
+✅ Pagination: Working correctly - all pages fetched
+✅ Tag Extraction: Working correctly - tags extracted from API response
+✅ Tag Filtering: Working correctly - devices matched to tags
+✅ Time Windows: Applied correctly - tasks scheduled within windows
+✅ Random Scheduling: Working - tasks distributed randomly within windows
+✅ No Overlap: Working - tags in same account avoid conflicts
+✅ UTC Timezone: All times in UTC as required
+
+================================================================================
+NOTES
+================================================================================
+
+1. All devices are being fetched correctly across all pages
+2. Tag filtering is working - devices are correctly matched to their tags
+3. Time windows are properly applied - each tag runs within its configured window
+4. Random scheduling is working - tasks are scheduled randomly within each tag's 
+   time window
+5. No overlap protection is working - tags in the same account are scheduled to 
+   avoid conflicts
+6. The schedule is generated and ready - tasks will be executed at their 
+   scheduled times and logged to the execution_logs table in the database
+
+================================================================================
+END OF REPORT
+================================================================================

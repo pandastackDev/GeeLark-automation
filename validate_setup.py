@@ -110,7 +110,7 @@ def check_configuration():
 
 
 def check_environment_variables():
-    """Check environment variables"""
+    """Check environment variables for multi-account setup"""
     print("\n" + "="*80)
     print("ENVIRONMENT VARIABLES CHECK")
     print("="*80)
@@ -119,31 +119,43 @@ def check_environment_variables():
     load_dotenv()
     
     checks = []
+    accounts_found = 0
     
-    # Required for production
-    spreadsheet_id = os.getenv("SPREADSHEET_ID")
-    if spreadsheet_id:
-        print_status(f"SPREADSHEET_ID: {spreadsheet_id[:20]}...", "OK")
-        checks.append(True)
-    else:
-        print_status("SPREADSHEET_ID not set", "ERROR")
+    # Check for multi-account configuration
+    for i in range(1, 10):  # Support up to 9 accounts
+        app_id = os.getenv(f"GEELARK{i}_APP_ID")
+        api_key = os.getenv(f"GEELARK{i}_API_KEY")
+        auth_token = os.getenv(f"GEELARK{i}_AUTH_TOKEN")
+        spreadsheet_id = os.getenv(f"GEELARK{i}_SPREADSHEET_ID")
+        tags_str = os.getenv(f"GEELARK{i}_TAGS")
+        
+        if app_id and api_key and auth_token and spreadsheet_id and tags_str:
+            accounts_found += 1
+            print_status(f"Account {i}: Configured", "OK")
+            print_status(f"  App ID: {app_id[:20]}...", "INFO")
+            print_status(f"  Spreadsheet: {spreadsheet_id[:20]}...", "INFO")
+            print_status(f"  Tags: {tags_str}", "INFO")
+            checks.append(True)
+        elif any([app_id, api_key, auth_token, spreadsheet_id, tags_str]):
+            # Partially configured
+            print_status(f"Account {i}: Partially configured (missing some variables)", "WARNING")
+            checks.append(False)
+    
+    if accounts_found == 0:
+        print_status("No GeeLark accounts configured", "ERROR")
+        print_status("Please configure at least one account with GEELARK1_* variables", "INFO")
         checks.append(False)
-    
-    auth_token = os.getenv("GEELARK_AUTH_TOKEN")
-    if auth_token:
-        print_status("GEELARK_AUTH_TOKEN: ***configured***", "OK")
-        checks.append(True)
     else:
-        print_status("GEELARK_AUTH_TOKEN not set (required for automation)", "WARNING")
-        print_status("System will run in simulation mode", "INFO")
-        checks.append(False)
+        print_status(f"Total accounts configured: {accounts_found}", "OK")
     
-    # Optional
+    # Optional global settings
     api_url = os.getenv("GEELARK_API_URL", "https://api.geelark.com/v1")
     print_status(f"GEELARK_API_URL: {api_url}", "INFO")
     
-    stagger = os.getenv("STAGGER_MINUTES", "28")
-    print_status(f"STAGGER_MINUTES: {stagger}", "INFO")
+    # Note: New architecture uses random scheduling within tag time windows
+    # Phones are NOT scheduled sequentially - each phone gets a random time in its tag's window
+    # Example: States tag (18-21) means phones run randomly between 18:00-21:00
+    print_status("Scheduling: Random within tag time windows (no sequential staggering)", "INFO")
     
     return all(checks)
 
@@ -188,7 +200,7 @@ def check_database():
 
 
 def check_google_sheets_access():
-    """Check Google Sheets API access"""
+    """Check Google Sheets API access for all configured accounts"""
     print("\n" + "="*80)
     print("GOOGLE SHEETS API CHECK")
     print("="*80)
@@ -196,51 +208,50 @@ def check_google_sheets_access():
     try:
         from sheet_manager import GoogleSheetManager
         from dotenv import load_dotenv
+        import config
         load_dotenv()
         
-        spreadsheet_id = os.getenv("SPREADSHEET_ID")
-        sheet_name = os.getenv("SHEET_NAME", "Usernames")
         creds_file = os.getenv("CREDENTIALS_FILE", "pitch-invest-483611-69c366c1e0c9.json")
-        
-        if not spreadsheet_id:
-            print_status("Cannot test - SPREADSHEET_ID not configured", "WARNING")
-            return False
         
         if not os.path.exists(creds_file):
             print_status(f"Credentials file not found: {creds_file}", "ERROR")
             return False
         
-        print_status(f"Testing access to: {spreadsheet_id}", "INFO")
-        print_status(f"Sheet name: {sheet_name}", "INFO")
+        if not config.GEELARK_ACCOUNTS:
+            print_status("No accounts configured - cannot test Google Sheets", "WARNING")
+            return False
         
-        # Initialize manager (this will fail if credentials are bad)
-        manager = GoogleSheetManager(spreadsheet_id, creds_file)
-        
-        # Try to read data
-        data = manager.read_usernames(sheet_name, status_filter="")
-        
-        if data is not None:
-            print_status(f"Successfully connected to Google Sheets", "OK")
-            print_status(f"Found {len(data)} total rows", "INFO")
+        all_ok = True
+        for idx, account in enumerate(config.GEELARK_ACCOUNTS):
+            account_id = idx + 1
+            spreadsheet_id = account.get('spreadsheet_id')
+            sheet_name = account.get('sheet_name', 'Usernames')
             
-            # Count by status
-            if data:
-                new_count = len([r for r in data if r.get('status', '').upper() == 'NEW'])
-                used_count = len([r for r in data if r.get('status', '').upper() == 'USED'])
-                print_status(f"NEW: {new_count}, USED: {used_count}", "INFO")
+            print_status(f"Testing Account {account_id}: {spreadsheet_id[:20]}...", "INFO")
+            
+            try:
+                manager = GoogleSheetManager(spreadsheet_id, creds_file)
+                data = manager.read_usernames(sheet_name, status_filter="")
                 
-                # Show columns
-                if data:
-                    headers = list(data[0].keys())
-                    print_status(f"Columns: {', '.join(headers)}", "INFO")
-            
-            return True
-        else:
-            print_status("Connected but no data found", "WARNING")
-            return True  # Still a success if we can connect
+                if data is not None:
+                    print_status(f"  ✅ Connected successfully", "OK")
+                    print_status(f"  📊 Found {len(data)} total rows", "INFO")
+                    
+                    if data:
+                        new_count = len([r for r in data if r.get('status', '').upper() == 'NEW'])
+                        used_count = len([r for r in data if r.get('status', '').upper() == 'USED'])
+                        print_status(f"  📈 NEW: {new_count}, USED: {used_count}", "INFO")
+                else:
+                    print_status(f"  ⚠️  Connected but no data found", "WARNING")
+                    
+            except Exception as e:
+                print_status(f"  ❌ Failed: {e}", "ERROR")
+                all_ok = False
+        
+        return all_ok
             
     except Exception as e:
-        print_status(f"Google Sheets access failed: {e}", "ERROR")
+        print_status(f"Google Sheets access check failed: {e}", "ERROR")
         print_status("This is non-critical - system can still run", "INFO")
         print_status("Username pool will be loaded on first API call", "INFO")
         return False

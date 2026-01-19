@@ -25,7 +25,6 @@ GEELARK_API_URL=https://demo.api.geelark.com/v1
 GEELARK_AUTH_TOKEN=demo_token_12345
 GEELARK_API_KEY=demo_key_67890
 
-STAGGER_MINUTES=1
 SCHEDULE_HOUR=9
 SCHEDULE_MINUTE=0
 MAX_PHONES=5
@@ -319,7 +318,6 @@ def scheduler_status():
         "mode": "demo",
         "active_phones": 5,
         "phone_tags": ["demo_phone1", "demo_phone2", "demo_phone3", "demo_phone4", "demo_phone5"],
-        "stagger_minutes": 1,
         "database": "demo_scheduler.db",
         "timestamp": datetime.now().isoformat()
     }

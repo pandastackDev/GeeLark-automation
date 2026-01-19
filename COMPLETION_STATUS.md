@@ -55,7 +55,6 @@ This is a complete automation system for Geelark with:
 - ✅ Sensible defaults
 - ✅ All settings externalized
 - ✅ **NEW**: AUTOMATION_ID configurable
-- ✅ **FIXED**: Default STAGGER_MINUTES = 28
 
 ### 6. Database Schema
 - ✅ `execution_logs` table with all required fields
@@ -169,7 +168,6 @@ This is a complete automation system for Geelark with:
    - Production-ready monitoring
 
 3. **Configuration Improvements**
-   - Changed default STAGGER_MINUTES from 1 to 28
    - Added AUTOMATION_ID to config
    - Created comprehensive .env.example
    - Cleaned up requirements.txt (removed duplicates)
@@ -263,7 +261,6 @@ start.bat
 
 ### Optional (Have Defaults)
 - `GEELARK_API_URL` - Default: https://api.geelark.com/v1
-- `STAGGER_MINUTES` - Default: 28
 - `SCHEDULE_HOUR` - Default: 9
 - `MAX_PHONES` - Default: 50
 - `AUTOMATION_ID` - Default: follow_usernames_task

@@ -1,9 +1,10 @@
 """
 Main Application - Geelark Automation Scheduler & Username Pool Service
 """
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import JSONResponse
 from contextlib import asynccontextmanager
+from typing import Optional
 import uvicorn
 import asyncio
 import logging
@@ -45,9 +46,9 @@ async def lifespan(app: FastAPI):
         scheduler_task = asyncio.create_task(scheduler.run_scheduler())
         logger.info("✅ Scheduler task started")
         
-        logger.info(f"📊 Spreadsheet ID: {config.SPREADSHEET_ID}")
-        logger.info(f"📋 Sheet Name: {config.SHEET_NAME}")
-        logger.info(f"⏱️  Stagger Time: {config.STAGGER_MINUTES} minutes")
+        logger.info(f"📊 Configured Accounts: {len(config.GEELARK_ACCOUNTS)}")
+        for idx, account in enumerate(config.GEELARK_ACCOUNTS):
+            logger.info(f"   Account {idx + 1}: {len(account.get('tags', []))} tags, Sheet: {account.get('spreadsheet_id', 'N/A')}")
         logger.info(f"🗄️  Database: {config.DATABASE_PATH}")
         logger.info("=" * 80)
         
@@ -114,7 +115,6 @@ def get_scheduler_status():
             "status": "running",
             "active_phones": len(active_tags),
             "phone_tags": active_tags[:10],  # Show first 10
-            "stagger_minutes": scheduler.stagger_minutes,
             "database": scheduler.db_path,
             "timestamp": datetime.now().isoformat()
         }
@@ -143,14 +143,18 @@ def get_scheduler_logs(limit: int = 50, phoneTag: str = None):
 
 
 @app.post("/scheduler/trigger/{phone_tag}")
-def manual_trigger(phone_tag: str, automation_id: str = "follow_usernames_task"):
+def manual_trigger(
+    phone_tag: str, 
+    automation_id: str = Query("follow_usernames_task", description="Automation ID"),
+    account_id: Optional[int] = Query(None, description="Account ID (optional)")
+):
     """Manually trigger automation for specific phone"""
     if not scheduler:
         raise HTTPException(status_code=503, detail="Scheduler not initialized")
     
     try:
-        logger.info(f"Manual trigger requested for {phone_tag}")
-        result = scheduler.trigger_automation(phone_tag, automation_id)
+        logger.info(f"Manual trigger requested for {phone_tag} (account: {account_id})")
+        result = scheduler.trigger_automation(phone_tag, automation_id, account_id=account_id)
         
         # Log execution
         log_data = {
@@ -158,6 +162,7 @@ def manual_trigger(phone_tag: str, automation_id: str = "follow_usernames_task")
             "executed_at": datetime.now().isoformat(),
             "phoneTag": phone_tag,
             "automationId": automation_id,
+            "account_id": account_id,
             "status": result['status'],
             "error_message": result.get('error', ''),
             "retry_count": result.get('retry_count', 0)
@@ -227,16 +232,23 @@ def health_check():
     
     # Check configuration
     config_issues = []
-    if not config.GEELARK_AUTH_TOKEN:
-        config_issues.append("GEELARK_AUTH_TOKEN not configured")
-    if not config.SPREADSHEET_ID:
-        config_issues.append("SPREADSHEET_ID not configured")
+    if not config.GEELARK_ACCOUNTS:
+        config_issues.append("No GeeLark accounts configured")
+    else:
+        for idx, account in enumerate(config.GEELARK_ACCOUNTS):
+            account_num = idx + 1
+            if not account.get('auth_token'):
+                config_issues.append(f"GEELARK{account_num}_AUTH_TOKEN not configured")
+            if not account.get('spreadsheet_id'):
+                config_issues.append(f"GEELARK{account_num}_SPREADSHEET_ID not configured")
+            if not account.get('tags'):
+                config_issues.append(f"GEELARK{account_num}_TAGS not configured")
     
     health_status["components"]["configuration"] = {
         "status": "warning" if config_issues else "healthy",
         "issues": config_issues,
-        "spreadsheet_configured": bool(config.SPREADSHEET_ID),
-        "auth_configured": bool(config.GEELARK_AUTH_TOKEN)
+        "accounts_configured": len(config.GEELARK_ACCOUNTS),
+        "total_tags": sum(len(acc.get('tags', [])) for acc in config.GEELARK_ACCOUNTS)
     }
     
     return health_status

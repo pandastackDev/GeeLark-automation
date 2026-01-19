@@ -19,12 +19,19 @@ print("-" * 80)
 try:
     import config
     print(f"✅ Config loaded successfully")
-    print(f"   Spreadsheet ID: {config.SPREADSHEET_ID}")
-    print(f"   Sheet Name: {config.SHEET_NAME}")
-    print(f"   Stagger Minutes: {config.STAGGER_MINUTES}")
+    print(f"   Accounts configured: {len(config.GEELARK_ACCOUNTS)}")
+    for idx, account in enumerate(config.GEELARK_ACCOUNTS):
+        account_id = idx + 1
+        print(f"   Account {account_id}:")
+        print(f"     App ID: {account.get('app_id', 'N/A')[:20]}...")
+        print(f"     Spreadsheet: {account.get('spreadsheet_id', 'N/A')[:20]}...")
+        print(f"     Sheet: {account.get('sheet_name', 'N/A')}")
+        print(f"     Tags: {len(account.get('tags', []))}")
     print(f"   Max Phones: {config.MAX_PHONES}")
 except Exception as e:
     print(f"❌ Failed to load config: {e}")
+    import traceback
+    traceback.print_exc()
 print()
 
 # Test 2: Database Initialization
