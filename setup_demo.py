@@ -2,18 +2,18 @@
 Demo Mode Script - Test System Without Real Credentials
 Run this to test the system functionality without Geelark API or Google Sheets
 """
+
 import os
 import sys
 import json
 import sqlite3
 from datetime import datetime, timedelta
-from pathlib import Path
 
 
 def setup_demo_environment():
     """Setup environment for demo mode"""
     print("🎬 Setting up DEMO MODE environment...")
-    
+
     # Create demo .env
     demo_env = """
 # DEMO MODE Configuration
@@ -38,12 +38,12 @@ RETRY_DELAY_SECONDS=5
 LOG_LEVEL=INFO
 AUTOMATION_ID=demo_automation
 """
-    
-    with open('.env.demo', 'w') as f:
+
+    with open(".env.demo", "w") as f:
         f.write(demo_env.strip())
-    
+
     print("✅ Created .env.demo file")
-    
+
     # Create demo credentials file
     demo_creds = {
         "type": "service_account",
@@ -53,30 +53,30 @@ AUTOMATION_ID=demo_automation
         "client_email": "demo@demo-project.iam.gserviceaccount.com",
         "client_id": "123456789",
         "auth_uri": "https://accounts.google.com/o/oauth2/auth",
-        "token_uri": "https://oauth2.googleapis.com/token"
+        "token_uri": "https://oauth2.googleapis.com/token",
     }
-    
-    with open('demo_credentials.json', 'w') as f:
+
+    with open("demo_credentials.json", "w") as f:
         json.dump(demo_creds, f, indent=2)
-    
+
     print("✅ Created demo_credentials.json")
 
 
 def create_demo_database():
     """Create and populate demo database"""
     print("\n🗄️  Setting up demo database...")
-    
+
     db_path = "demo_scheduler.db"
-    
+
     # Remove existing
     if os.path.exists(db_path):
         os.remove(db_path)
-    
+
     conn = sqlite3.connect(db_path)
     cursor = conn.cursor()
-    
+
     # Create tables
-    cursor.execute('''
+    cursor.execute("""
         CREATE TABLE execution_logs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             scheduled_at TEXT NOT NULL,
@@ -88,50 +88,53 @@ def create_demo_database():
             retry_count INTEGER DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
-    ''')
-    
-    cursor.execute('''
+    """)
+
+    cursor.execute("""
         CREATE TABLE phone_tags (
             tag TEXT PRIMARY KEY,
             is_active INTEGER DEFAULT 1,
             last_checked TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         )
-    ''')
-    
+    """)
+
     # Insert demo phone tags
     demo_phones = [f"demo_phone{i}" for i in range(1, 6)]
     for phone in demo_phones:
         cursor.execute(
             "INSERT INTO phone_tags (tag, is_active, last_checked) VALUES (?, 1, ?)",
-            (phone, datetime.now().isoformat())
+            (phone, datetime.now().isoformat()),
         )
-    
+
     # Insert demo execution logs
     now = datetime.now()
     for i, phone in enumerate(demo_phones):
         for day in range(3):
-            exec_time = now - timedelta(days=day, minutes=i*28)
+            exec_time = now - timedelta(days=day, minutes=i * 28)
             status = "success" if i % 3 != 0 else "failed"
             error = "Demo error message" if status == "failed" else ""
-            
-            cursor.execute('''
+
+            cursor.execute(
+                """
                 INSERT INTO execution_logs 
                 (scheduled_at, executed_at, phoneTag, automationId, status, error_message, retry_count)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
-            ''', (
-                exec_time.isoformat(),
-                exec_time.isoformat(),
-                phone,
-                "demo_automation",
-                status,
-                error,
-                1 if status == "failed" else 0
-            ))
-    
+            """,
+                (
+                    exec_time.isoformat(),
+                    exec_time.isoformat(),
+                    phone,
+                    "demo_automation",
+                    status,
+                    error,
+                    1 if status == "failed" else 0,
+                ),
+            )
+
     conn.commit()
     conn.close()
-    
+
     print(f"✅ Created demo database: {db_path}")
     print(f"   - {len(demo_phones)} phone tags")
     print(f"   - {len(demo_phones) * 3} execution logs")
@@ -140,26 +143,28 @@ def create_demo_database():
 def create_demo_sheet_data():
     """Create demo username data file"""
     print("\n📊 Creating demo username data...")
-    
+
     demo_data = []
     for i in range(1, 51):
-        demo_data.append({
-            "Username": f"demo_user_{i:03d}",
-            "Status": "NEW" if i > 10 else "USED",
-            "Used Date": datetime.now().isoformat() if i <= 10 else "",
-            "Notes": f"Demo username {i}"
-        })
-    
-    with open('demo_usernames.json', 'w') as f:
+        demo_data.append(
+            {
+                "Username": f"demo_user_{i:03d}",
+                "Status": "NEW" if i > 10 else "USED",
+                "Used Date": datetime.now().isoformat() if i <= 10 else "",
+                "Notes": f"Demo username {i}",
+            }
+        )
+
+    with open("demo_usernames.json", "w") as f:
         json.dump(demo_data, f, indent=2)
-    
+
     print(f"✅ Created demo_usernames.json with {len(demo_data)} usernames")
 
 
 def create_demo_service():
     """Create demo service that serves static data"""
     print("\n🔧 Creating demo service...")
-    
+
     demo_service = '''"""
 Demo Username Pool Service - Serves Static Demo Data
 """
@@ -239,17 +244,17 @@ def reset_demo_pool():
         "total": len(DEMO_DATA)
     }
 '''
-    
-    with open('demo_username_service.py', 'w') as f:
+
+    with open("demo_username_service.py", "w") as f:
         f.write(demo_service)
-    
+
     print("✅ Created demo_username_service.py")
 
 
 def create_demo_main():
     """Create demo main.py"""
     print("\n🚀 Creating demo main application...")
-    
+
     demo_main = '''"""
 DEMO MODE - Main Application
 Runs without real Geelark API or Google Sheets
@@ -338,10 +343,10 @@ if __name__ == "__main__":
         log_level="info"
     )
 '''
-    
-    with open('demo_main.py', 'w') as f:
+
+    with open("demo_main.py", "w") as f:
         f.write(demo_main)
-    
+
     print("✅ Created demo_main.py")
 
 
@@ -419,21 +424,23 @@ To use the real system:
 2. Use `py main.py` instead of `py demo_main.py`
 3. Ensure Google Sheets and Geelark API access
 """
-    
-    with open('DEMO_README.md', 'w') as f:
+
+    with open("DEMO_README.md", "w") as f:
         f.write(readme)
-    
+
     print("✅ Created DEMO_README.md")
 
 
 def main():
     """Setup complete demo environment"""
     print("\n")
-    print("╔" + "="*78 + "╗")
-    print("║" + " "*15 + "GEELARK AUTOMATION SYSTEM - DEMO MODE SETUP" + " "*20 + "║")
-    print("╚" + "="*78 + "╝")
+    print("╔" + "=" * 78 + "╗")
+    print(
+        "║" + " " * 15 + "GEELARK AUTOMATION SYSTEM - DEMO MODE SETUP" + " " * 20 + "║"
+    )
+    print("╚" + "=" * 78 + "╝")
     print()
-    
+
     try:
         setup_demo_environment()
         create_demo_database()
@@ -441,10 +448,10 @@ def main():
         create_demo_service()
         create_demo_main()
         create_readme()
-        
-        print("\n" + "="*80)
+
+        print("\n" + "=" * 80)
         print("✅ DEMO MODE SETUP COMPLETE!")
-        print("="*80)
+        print("=" * 80)
         print()
         print("To start the demo server:")
         print("  py demo_main.py")
@@ -455,14 +462,15 @@ def main():
         print("  http://localhost:8000/api/usernames?count=10 - Get usernames")
         print()
         print("Read DEMO_README.md for more information")
-        print("="*80)
-        
+        print("=" * 80)
+
     except Exception as e:
         print(f"\n❌ Error setting up demo: {e}")
         import traceback
+
         traceback.print_exc()
         return 1
-    
+
     return 0
 
 
