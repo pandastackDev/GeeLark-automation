@@ -26,6 +26,8 @@ for i in range(1, 10):  # Support up to 9 accounts for future scalability
     spreadsheet_id = os.getenv(f"GEELARK{i}_SPREADSHEET_ID")
     sheet_name = os.getenv(f"GEELARK{i}_SHEET_NAME", "Usernames")
     tags_str = os.getenv(f"GEELARK{i}_TAGS")
+    # Support per-account flow ID, fallback to global GEELARK_FLOW_ID
+    flow_id = os.getenv(f"GEELARK{i}_FLOW_ID") or os.getenv("GEELARK_FLOW_ID")
     if app_id and api_key and auth_token and spreadsheet_id and tags_str:
         GEELARK_ACCOUNTS.append(
             {
@@ -35,6 +37,7 @@ for i in range(1, 10):  # Support up to 9 accounts for future scalability
                 "spreadsheet_id": spreadsheet_id,
                 "sheet_name": sheet_name,
                 "tags": parse_tags(tags_str),
+                "flow_id": flow_id,
             }
         )
 
@@ -44,8 +47,9 @@ CREDENTIALS_FILE = os.getenv(
 )
 
 # Scheduler Configuration
-SCHEDULE_HOUR = int(os.getenv("SCHEDULE_HOUR", "9"))
-SCHEDULE_MINUTE = int(os.getenv("SCHEDULE_MINUTE", "0"))
+SCHEDULE_HOUR = int(os.getenv("SCHEDULE_HOUR", "23"))
+SCHEDULE_MINUTE = int(os.getenv("SCHEDULE_MINUTE", "59"))
+SCHEDULE_SECOND = int(os.getenv("SCHEDULE_SECOND", "0"))
 MAX_PHONES = int(os.getenv("MAX_PHONES", "50"))
 AUTOMATION_ID = os.getenv("AUTOMATION_ID", "follow_usernames_task")
 

@@ -7,6 +7,9 @@ import sqlite3
 import requests
 import random
 import os
+import uuid
+import time
+import hashlib
 from datetime import datetime, timedelta, timezone
 from typing import List, Dict, Optional, Tuple
 import logging
@@ -169,6 +172,12 @@ class GeelarkScheduler:
 
         try:
             cursor.execute("ALTER TABLE scheduled_tasks ADD COLUMN cancelled_by TEXT")
+        except sqlite3.OperationalError:
+            pass
+
+        # Add geelark_task_id column to track GeeLark native scheduler task IDs
+        try:
+            cursor.execute("ALTER TABLE scheduled_tasks ADD COLUMN geelark_task_id TEXT")
         except sqlite3.OperationalError:
             pass
 
@@ -891,9 +900,52 @@ class GeelarkScheduler:
         if all_schedules:
             self.save_scheduled_tasks_to_sheet(all_schedules)
 
-        # Note: GeeLark native scheduling (Plans tab) is not available for custom automations
-        # Custom automations can only be triggered via /automation/run, not scheduled natively
-        # Executions will still appear in GeeLark's Logs tab after execution
+        # Attempt to schedule tasks in GeeLark's native scheduler (to appear in Logs tab)
+        # This allows visibility in GeeLark's Automation > Logs interface
+        if all_schedules:
+            logger.info("Attempting to schedule tasks in GeeLark's native scheduler...")
+            scheduled_count = 0
+            for task in all_schedules:
+                geelark_task_id = self.schedule_task_in_geelark(
+                    phone_tag=task.get("phoneTag"),
+                    automation_id=task.get("automationId"),
+                    scheduled_at=task.get("scheduled_at"),
+                    account_id=task.get("account_id"),
+                    phone_id=task.get("phone_id"),
+                )
+                if geelark_task_id:
+                    scheduled_count += 1
+                    # Store GeeLark task ID in database for tracking
+                    try:
+                        conn = sqlite3.connect(self.db_path)
+                        cursor = conn.cursor()
+                        scheduled_at_str = (
+                            task["scheduled_at"].isoformat()
+                            if isinstance(task["scheduled_at"], datetime)
+                            else task["scheduled_at"]
+                        )
+                        cursor.execute(
+                            """
+                            UPDATE scheduled_tasks 
+                            SET geelark_task_id = ? 
+                            WHERE phoneTag = ? AND scheduled_at = ? AND status = 'pending'
+                        """,
+                            (geelark_task_id, task.get("phoneTag"), scheduled_at_str),
+                        )
+                        conn.commit()
+                        conn.close()
+                    except Exception as e:
+                        logger.warning(f"Could not store GeeLark task ID: {e}")
+
+            if scheduled_count > 0:
+                logger.info(
+                    f"✅ Successfully scheduled {scheduled_count}/{len(all_schedules)} tasks in GeeLark's native scheduler"
+                )
+            else:
+                logger.info(
+                    "ℹ️ Tasks were saved locally but could not be scheduled in GeeLark's native scheduler. "
+                    "They will still execute at the scheduled time and appear in GeeLark's Logs after execution."
+                )
 
         return all_schedules
 
@@ -1014,14 +1066,21 @@ class GeelarkScheduler:
 
     def is_scheduling_time(self) -> bool:
         """
-        Check if it's time to schedule (23:59:00 UTC)
+        Check if it's time to schedule (configurable via SCHEDULE_HOUR, SCHEDULE_MINUTE, and SCHEDULE_SECOND)
         
         Returns:
-            True if current time is 23:59:00 UTC (within 1 minute window), False otherwise
+            True if current time matches configured schedule time (within 1 second window), False otherwise
         """
         now = utc_now()
-        # Check if it's 23:59:00 (within 1 minute window: 23:59:00 to 23:59:59)
-        return now.hour == 23 and now.minute == 59
+        schedule_hour = config.SCHEDULE_HOUR
+        schedule_minute = config.SCHEDULE_MINUTE
+        schedule_second = config.SCHEDULE_SECOND
+        # Check if it's the configured schedule time (within 1 second window)
+        return (
+            now.hour == schedule_hour
+            and now.minute == schedule_minute
+            and now.second == schedule_second
+        )
 
     def save_scheduled_tasks_to_database(self, tasks: List[Dict]):
         """Save scheduled tasks to database for tracking and cancellation"""
@@ -1348,11 +1407,16 @@ class GeelarkScheduler:
         phone_id: Optional[str] = None,
     ) -> Optional[str]:
         """
-        Schedule a task in GeeLark's native scheduler (appears in Plans tab)
+        Schedule a custom automation task in GeeLark's native scheduler
+        (appears in Automation > Logs tab)
+        
+        Pattern based on Geelark project's Instagram Reels scheduling:
+        - Uses direct endpoint with id, scheduleAt, and automationId
+        - Similar structure to /rpa/task/instagramPubReels but for automations
 
         Args:
             phone_tag: Phone tag to run automation on
-            automation_id: Automation identifier
+            automation_id: Automation identifier (e.g., "follow_usernames_task")
             scheduled_at: When to schedule the task (UTC datetime)
             account_id: Account ID (1-based index into GEELARK_ACCOUNTS)
             phone_id: Optional phone ID from GeeLark
@@ -1385,57 +1449,174 @@ class GeelarkScheduler:
             # API requires 'id' to be the Cloud phone ID
             phone_id_to_use = phone_id if phone_id else phone_tag
 
-            headers = {
+            # Generate trace ID for request (as per Geelark project)
+            trace_id = str(uuid.uuid4())
+
+            # Use API key authentication with signature (as per Geelark project _headers_key method)
+            # This is the PRIMARY method used by Geelark project for RPA tasks like Instagram Reels
+            ts = str(int(time.time() * 1000))  # Milliseconds timestamp
+            nonce = trace_id.replace("-", "")[:6]  # First 6 chars of traceId
+            raw = account["app_id"] + trace_id + ts + nonce + account["api_key"]
+            sign = hashlib.sha256(raw.encode("utf-8")).hexdigest().upper()
+            headers_key = {
+                "appId": account["app_id"],
+                "traceId": trace_id,
+                "ts": ts,
+                "nonce": nonce,
+                "sign": sign,
+                "Content-Type": "application/json",
+            }
+
+            # Also try Bearer token authentication (alternative method from Geelark project)
+            headers_token = {
+                "traceId": trace_id,
                 "Authorization": f"Bearer {account['auth_token']}",
-                "X-API-Key": account["api_key"],
-                "App-Id": account["app_id"],
                 "Content-Type": "application/json",
             }
 
             # Try different endpoints for scheduling automations
-            # Note: Custom automations might not have native scheduling - these are attempts
+            # Based on Geelark project patterns:
+            # - They use /task/add with taskType: 1 for videos (with envId in list)
+            # - They use /rpa/task/instagramPubReels for Instagram Reels (with id, scheduleAt, key-based auth)
+            # For custom automations, we'll try similar patterns with key-based authentication (PRIMARY)
             endpoints_to_try = [
+                # PRIORITY 1: Try RPA-style endpoint with key-based auth (like Instagram Reels)
+                # Pattern: {"id": phone_id, "scheduleAt": timestamp, "automationId": "..."}
                 {
-                    "url": f"{api_url}/automation/schedule",
+                    "url": f"{api_url}/rpa/task/automation",
                     "payload": {
-                        "tag": phone_tag,
+                        "id": phone_id_to_use,  # Phone ID (required, like Instagram Reels)
+                        "scheduleAt": schedule_at_timestamp,  # Unix timestamp in seconds
                         "automationId": automation_id,
-                        "scheduleAt": schedule_at_timestamp,  # Seconds timestamp
-                        "id": phone_id_to_use,  # Use phone ID, not tag
+                        "tag": phone_tag,
                     },
+                    "headers": headers_key,  # Use key-based auth (like Instagram Reels)
                 },
+                # PRIORITY 2: Try with token auth (alternative)
                 {
-                    "url": f"{api_url}/automation/task/add",
+                    "url": f"{api_url}/rpa/task/automation",
                     "payload": {
-                        "tag": phone_tag,
+                        "id": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
                         "automationId": automation_id,
-                        "scheduleAt": schedule_at_timestamp,  # Seconds timestamp
-                        "id": phone_id_to_use,  # Use phone ID, not tag
+                        "tag": phone_tag,
                     },
+                    "headers": headers_token,
                 },
+                # PRIORITY 3: Try automation-specific RPA endpoint with key auth
+                {
+                    "url": f"{api_url}/rpa/task/runAutomation",
+                    "payload": {
+                        "id": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
+                        "automationId": automation_id,
+                        "tag": phone_tag,
+                    },
+                    "headers": headers_key,
+                },
+                # PRIORITY 4: Try runCustomAutomation endpoint (variation)
+                {
+                    "url": f"{api_url}/rpa/task/runCustomAutomation",
+                    "payload": {
+                        "id": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
+                        "automationId": automation_id,
+                        "tag": phone_tag,
+                    },
+                    "headers": headers_key,
+                },
+                # PRIORITY 5: Try executeAutomation endpoint (variation)
+                {
+                    "url": f"{api_url}/rpa/task/executeAutomation",
+                    "payload": {
+                        "id": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
+                        "automationId": automation_id,
+                        "tag": phone_tag,
+                    },
+                    "headers": headers_key,
+                },
+                # PRIORITY 6: Try /task/add with taskType 2 and key auth (matching Geelark's video pattern)
                 {
                     "url": f"{api_url}/task/add",
                     "payload": {
-                        "planName": f"AutoSchedule_{automation_id}",
-                        "taskType": 2,  # Try taskType 2 for automation (1 is for video)
+                        "planName": f"AutoSchedule_{automation_id}_{phone_tag}",
+                        "taskType": 2,  # 2 for automations (1 is for videos as per Geelark)
                         "list": [
                             {
-                                "scheduleAt": schedule_at_timestamp,  # Seconds timestamp
-                                "id": phone_id_to_use,  # Use phone ID
-                                "tag": phone_tag,
+                                "scheduleAt": schedule_at_timestamp,
+                                "envId": phone_id_to_use,  # Use envId as per Geelark project
+                                "id": phone_id_to_use,  # Also include id
                                 "automationId": automation_id,
+                                "tag": phone_tag,
                             }
                         ],
                     },
+                    "headers": headers_key,
+                },
+                # PRIORITY 7: Try /task/add with token auth
+                {
+                    "url": f"{api_url}/task/add",
+                    "payload": {
+                        "planName": f"AutoSchedule_{automation_id}_{phone_tag}",
+                        "taskType": 2,
+                        "list": [
+                            {
+                                "scheduleAt": schedule_at_timestamp,
+                                "envId": phone_id_to_use,
+                                "id": phone_id_to_use,
+                                "automationId": automation_id,
+                                "tag": phone_tag,
+                            }
+                        ],
+                    },
+                    "headers": headers_token,
+                },
+                # PRIORITY 8: Try direct automation schedule with key auth
+                {
+                    "url": f"{api_url}/automation/schedule",
+                    "payload": {
+                        "id": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
+                        "automationId": automation_id,
+                        "tag": phone_tag,
+                    },
+                    "headers": headers_key,
+                },
+                # PRIORITY 9: Try automation schedule with envId
+                {
+                    "url": f"{api_url}/automation/schedule",
+                    "payload": {
+                        "id": phone_id_to_use,
+                        "envId": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
+                        "automationId": automation_id,
+                        "tag": phone_tag,
+                    },
+                    "headers": headers_key,
+                },
+                # PRIORITY 10: Try automation task add endpoint
+                {
+                    "url": f"{api_url}/automation/task/add",
+                    "payload": {
+                        "id": phone_id_to_use,
+                        "envId": phone_id_to_use,
+                        "scheduleAt": schedule_at_timestamp,
+                        "automationId": automation_id,
+                        "tag": phone_tag,
+                    },
+                    "headers": headers_key,
                 },
             ]
 
             for endpoint_config in endpoints_to_try:
                 try:
+                    # Use headers from endpoint config (may vary per endpoint)
+                    endpoint_headers = endpoint_config.get("headers", headers_key)
                     response = requests.post(
                         endpoint_config["url"],
                         json=endpoint_config["payload"],
-                        headers=headers,
+                        headers=endpoint_headers,
                         timeout=30,
                     )
 
@@ -1972,22 +2153,28 @@ class GeelarkScheduler:
         Main scheduler loop - runs 24/7
         
         Scheduling behavior:
-        - Every day at 23:59:00 UTC, schedules tasks for tomorrow
+        - Every day at configured time (SCHEDULE_HOUR:SCHEDULE_MINUTE UTC), schedules tasks for tomorrow
         - Executes scheduled tasks as they come due
-        - After all tasks complete, waits until next 23:59:00 to schedule again
+        - After all tasks complete, waits until next scheduled time to schedule again
         """
+        schedule_hour = config.SCHEDULE_HOUR
+        schedule_minute = config.SCHEDULE_MINUTE
+        schedule_second = config.SCHEDULE_SECOND
         logger.info("Starting scheduler...")
-        logger.info("📅 Scheduling will occur daily at 23:59:00 UTC")
+        logger.info(f"📅 Scheduling will occur daily at {schedule_hour:02d}:{schedule_minute:02d}:{schedule_second:02d} UTC")
         logger.info("🔄 Script will run 24/7, executing tasks and scheduling daily")
 
         while True:
             try:
                 now = utc_now()
                 
-                # Check if it's scheduling time (23:59:00 UTC) and we haven't scheduled today
+                # Check if it's scheduling time (configurable) and we haven't scheduled today
+                schedule_hour = config.SCHEDULE_HOUR
+                schedule_minute = config.SCHEDULE_MINUTE
+                schedule_second = config.SCHEDULE_SECOND
                 if self.is_scheduling_time() and not self.has_scheduled_today():
                     logger.info("=" * 80)
-                    logger.info("⏰ It's 23:59:00 UTC - Time to schedule tasks for tomorrow!")
+                    logger.info(f"⏰ It's {schedule_hour:02d}:{schedule_minute:02d}:{schedule_second:02d} UTC - Time to schedule tasks for tomorrow!")
                     logger.info("=" * 80)
                     
                     # Schedule tasks for tomorrow
@@ -2017,36 +2204,54 @@ class GeelarkScheduler:
                         )
                     else:
                         # If no tasks for tomorrow, check if we need to wait for scheduling time
-                        if now.hour < 23 or (now.hour == 23 and now.minute < 59):
-                            # Calculate time until 23:59:00
-                            next_schedule_time = now.replace(hour=23, minute=59, second=0, microsecond=0)
+                        schedule_hour = config.SCHEDULE_HOUR
+                        schedule_minute = config.SCHEDULE_MINUTE
+                        schedule_second = config.SCHEDULE_SECOND
+                        if (
+                            now.hour < schedule_hour
+                            or (now.hour == schedule_hour and now.minute < schedule_minute)
+                            or (
+                                now.hour == schedule_hour
+                                and now.minute == schedule_minute
+                                and now.second < schedule_second
+                            )
+                        ):
+                            # Calculate time until scheduled time
+                            next_schedule_time = now.replace(
+                                hour=schedule_hour,
+                                minute=schedule_minute,
+                                second=schedule_second,
+                                microsecond=0,
+                            )
                             wait_seconds = (next_schedule_time - now).total_seconds()
-                            
+
                             if wait_seconds > 0:
                                 logger.info(
-                                    f"⏳ No tasks scheduled yet. Waiting {wait_seconds / 60:.1f} minutes until 23:59:00 UTC to schedule tomorrow's tasks"
+                                    f"⏳ No tasks scheduled yet. Waiting {wait_seconds:.1f} seconds ({wait_seconds / 60:.1f} minutes) until {schedule_hour:02d}:{schedule_minute:02d}:{schedule_second:02d} UTC to schedule tomorrow's tasks"
                                 )
                                 await asyncio.sleep(min(wait_seconds, 3600))  # Wait max 1 hour, then recheck
                                 continue
                         else:
-                            # It's past 23:59 but no tasks - schedule now
+                            # It's past scheduling time but no tasks - schedule now
                             logger.info("Past scheduling time but no tasks found, scheduling now...")
                             schedule = self.schedule_daily_tasks()
                 else:
                     # No tasks for tomorrow - check if we should wait for scheduling time
-                    if now.hour < 23 or (now.hour == 23 and now.minute < 59):
-                        # Calculate time until 23:59:00
-                        next_schedule_time = now.replace(hour=23, minute=59, second=0, microsecond=0)
+                    schedule_hour = config.SCHEDULE_HOUR
+                    schedule_minute = config.SCHEDULE_MINUTE
+                    if now.hour < schedule_hour or (now.hour == schedule_hour and now.minute < schedule_minute):
+                        # Calculate time until scheduled time
+                        next_schedule_time = now.replace(hour=schedule_hour, minute=schedule_minute, second=0, microsecond=0)
                         wait_seconds = (next_schedule_time - now).total_seconds()
                         
                         if wait_seconds > 0:
                             logger.info(
-                                f"⏳ Waiting {wait_seconds / 60:.1f} minutes until 23:59:00 UTC to schedule tomorrow's tasks"
+                                f"⏳ Waiting {wait_seconds / 60:.1f} minutes until {schedule_hour:02d}:{schedule_minute:02d} UTC to schedule tomorrow's tasks"
                             )
                             await asyncio.sleep(min(wait_seconds, 3600))  # Wait max 1 hour, then recheck
                             continue
                     else:
-                        # It's past 23:59 but no tasks - schedule now
+                        # It's past scheduling time but no tasks - schedule now
                         logger.info("Past scheduling time but no tasks found, scheduling now...")
                         schedule = self.schedule_daily_tasks()
 
@@ -2211,18 +2416,34 @@ class GeelarkScheduler:
                         f"✅ Synced {sync_result['synced_count']} execution logs from GeeLark"
                     )
 
-                # All tasks completed - wait until next scheduling time (23:59:00)
+                # All tasks completed - wait until next scheduling time (configurable)
                 now = utc_now()
-                if now.hour < 23 or (now.hour == 23 and now.minute < 59):
-                    # Calculate time until 23:59:00
-                    next_schedule_time = now.replace(hour=23, minute=59, second=0, microsecond=0)
+                schedule_hour = config.SCHEDULE_HOUR
+                schedule_minute = config.SCHEDULE_MINUTE
+                schedule_second = config.SCHEDULE_SECOND
+                if (
+                    now.hour < schedule_hour
+                    or (now.hour == schedule_hour and now.minute < schedule_minute)
+                    or (
+                        now.hour == schedule_hour
+                        and now.minute == schedule_minute
+                        and now.second < schedule_second
+                    )
+                ):
+                    # Calculate time until scheduled time
+                    next_schedule_time = now.replace(
+                        hour=schedule_hour,
+                        minute=schedule_minute,
+                        second=schedule_second,
+                        microsecond=0,
+                    )
                     wait_seconds = (next_schedule_time - now).total_seconds()
                     logger.info(
-                        f"✅ All tasks completed. Waiting {wait_seconds / 60:.1f} minutes until 23:59:00 UTC to schedule tomorrow's tasks"
+                        f"✅ All tasks completed. Waiting {wait_seconds:.1f} seconds ({wait_seconds / 60:.1f} minutes) until {schedule_hour:02d}:{schedule_minute:02d}:{schedule_second:02d} UTC to schedule tomorrow's tasks"
                     )
                     await asyncio.sleep(min(wait_seconds, 3600))  # Wait max 1 hour, then recheck
                 else:
-                    # It's past 23:59, wait 1 minute and check for scheduling
+                    # It's past scheduling time, wait 1 minute and check for scheduling
                     await asyncio.sleep(60)
 
             except Exception as e:

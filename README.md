@@ -1,41 +1,18 @@
 # Geelark Automation System
 
-Complete automation scheduler and username pool service for Geelark automation.
+Complete automation scheduler for Instagram follow tasks using GeeLark Cloud Phones.
 
 ## 🎯 Features
 
-### 1. **Scheduler Service**
-- ✅ Triggers Geelark automations by phone tag
-- ✅ 28-minute staggering between phones
-- ✅ Dynamic phone tag detection (skip inactive phones)
-- ✅ Automatic resume when phones come back online
-- ✅ SQLite logging for execution history
-- ✅ Retry mechanism with configurable attempts
-
-### 2. **Username Pool Service**
-- ✅ Google Sheets integration for username database
-- ✅ API endpoint for Geelark automation to fetch usernames
-- ✅ Automatic marking of used usernames
-- ✅ Prevents duplicate username usage
-- ✅ Manual username addition support
-- ✅ Pool statistics and health monitoring
-
-## 📁 Project Structure
-
-```
-python/
-├── main.py                      # Main FastAPI application
-├── scheduler.py                 # Scheduler logic with 28-min staggering
-├── username_pool_service.py     # Username API service
-├── sheet_manager.py             # Google Sheets read/write manager
-├── google_sheet.py              # Base Google Sheets reader
-├── config.py                    # Configuration settings
-├── setup_sheet.py               # Sheet setup utility
-├── requirements.txt             # Python dependencies
-├── .env.example                 # Environment variables template
-├── pitch-invest-483611-69c366c1e0c9.json  # Service account credentials
-└── scheduler.db                 # SQLite database (auto-created)
-```
+### **Follower Task Scheduler**
+- ✅ Multi-account support (up to 9 GeeLark accounts)
+- ✅ Read usernames from Google Sheets
+- ✅ Mark usernames as USED after scheduling
+- ✅ Tag-based phone targeting (e.g., States, M2, Ashley)
+- ✅ Time window scheduling (e.g., 18-21, 21-23)
+- ✅ Random time distribution within windows
+- ✅ Tasks appear in GeeLark > Automation > Logs tab
+- ✅ Query task statuses (Waiting/Running/Completed/Failed)
 
 ## 🚀 Quick Start
 
@@ -47,45 +24,143 @@ pip install -r requirements.txt
 
 ### 2. Configure Environment
 
-Copy `.env.example` to `.env` and update:
+The `.env` file should contain your GeeLark accounts:
+
+```env
+# GeeLark API
+GEELARK_API_URL=https://openapi.geelark.com/open/v1
+
+# Account 1 (get credentials from GeeLark > Settings > API)
+GEELARK1_APP_ID=your_app_id
+GEELARK1_API_KEY=your_api_key
+GEELARK1_AUTH_TOKEN=your_auth_token
+GEELARK1_SPREADSHEET_ID=your_google_sheet_id
+GEELARK1_SHEET_NAME=Sheet1
+GEELARK1_TAGS=States:18-21,M2:21-23,M3:01-02
+GEELARK1_FLOW_ID=your_flow_id  # Get from get_flow_id.py
+
+# Add more accounts as GEELARK2_*, GEELARK3_*, etc.
+```
+
+### 3. Get Flow ID
+
+Each account needs its own flow ID:
 
 ```bash
-cp .env.example .env
+python get_flow_id.py
+# Or for all accounts:
+python get_all_flow_ids.py
 ```
 
-Edit `.env`:
-```env
-SPREADSHEET_ID=your_spreadsheet_id_here
-SHEET_NAME=Usernames
-GEELARK_API_URL=https://api.geelark.com/v1
-GEELARK_AUTH_TOKEN=your_token_here
+### 4. Run the Scheduler
+
+```bash
+# Schedule tasks for tomorrow
+python main.py
+
+# Schedule tasks for today
+python main.py --today
+
+# Show Google Sheets statistics
+python main.py --stats
+
+# Check task status
+python main.py --status
 ```
 
-### 3. Setup Google Sheet
+## 📁 Project Structure
 
-Create a Google Sheet with this structure:
+```
+├── main.py                    # Main CLI entry point
+├── follower_scheduler.py      # Scheduling logic
+├── geelark_api.py             # GeeLark API client
+├── sheet_manager.py           # Google Sheets read/write
+├── config.py                  # Configuration loader
+├── get_flow_id.py             # Flow ID finder
+├── get_all_flow_ids.py        # Flow IDs for all accounts
+├── .env                       # Environment configuration
+├── requirements.txt           # Python dependencies
+└── logs/                      # Task logs (auto-created)
+```
 
-| username | status | reserved_at | used_at | phoneTag |
-|----------|--------|-------------|---------|----------|
-| user123  | NEW    |             |         |          |
-| user456  | NEW    |             |         |          |
-| user789  | NEW    |             |         |          |
+## 📋 Google Sheets Setup
 
-Share the sheet with your service account email:
+Your username sheet should have at least a `username` column:
+
+| username    | status | used_at    | phoneTag |
+|-------------|--------|------------|----------|
+| cooluser123 | NEW    |            |          |
+| awesome456  | NEW    |            |          |
+| great789    | USED   | 2026-01-22 | States   |
+
+- **username**: Instagram username to follow (required)
+- **status**: NEW (available) or USED (optional, for tracking)
+- **used_at**: When the username was used (auto-filled)
+- **phoneTag**: Which phone tag used this username (auto-filled)
+
+Share the sheet with your service account:
 `google-sheets-reader@pitch-invest-483611.iam.gserviceaccount.com`
 
-Run setup to verify:
-```bash
-py setup_sheet.py
+## 🔧 How It Works
+
+1. **Reads usernames** from Google Sheets (only NEW status)
+2. **Distributes usernames** across phones with matching tags
+3. **Schedules tasks** at random times within configured windows
+4. **Tasks appear** in GeeLark > Automation > Logs
+5. **Marks usernames** as USED in Google Sheets
+
+## ⏰ Time Window Configuration
+
+Tags are configured with time windows in 24-hour format:
+
+```env
+GEELARK1_TAGS=States:18-21,M2:21-23,M3:01-02
 ```
 
-### 4. Run the Application
+This means:
+- **States** phones: Tasks scheduled between 18:00-21:00
+- **M2** phones: Tasks scheduled between 21:00-23:00  
+- **M3** phones: Tasks scheduled between 01:00-02:00 (overnight)
+
+## 📊 CLI Commands
 
 ```bash
-py main.py
+# Default: Schedule for tomorrow
+python main.py
+
+# Schedule for today
+python main.py --today
+
+# Schedule for specific date
+python main.py --date 2026-01-25
+
+# Check username pool statistics
+python main.py --stats
+
+# Check status of created tasks
+python main.py --status
+
+# Start FastAPI server (optional)
+python main.py --server
 ```
 
-The server will start on `http://localhost:8000`
+## 🔍 Troubleshooting
+
+### "resource not found" error
+Each GeeLark account has its own Custom Flows. Make sure you set the correct `GEELARK{n}_FLOW_ID` for each account.
+
+### "No phones found with tag"
+Ensure phones in GeeLark are tagged with the exact tag name (case-sensitive).
+
+### Tasks not appearing in Logs
+Verify your AUTH_TOKEN is correct and the flow ID exists for that account.
+
+## 📝 Notes
+
+- Tasks are scheduled with random times within the window
+- The scheduler can be run daily (e.g., via cron or Task Scheduler)
+- Usernames are marked USED immediately after task creation
+- Each phone gets a proportional share of available usernames
 
 ## 📡 API Endpoints
 
@@ -284,6 +359,114 @@ Simply edit your Google Sheet and add rows:
 | newuser2 | NEW    |             |         |          |
 
 The system will automatically use them in order.
+
+---
+
+## 📱 Follower Scheduler (Multi-Account)
+
+Schedule Instagram follow tasks across multiple GeeLark accounts with tag-based time windows.
+
+### Setup
+
+#### 1. Get Custom Flow Template ID
+
+1. Open GeeLark App
+2. Go to: **Automation > Custom Flows**
+3. Click on your "Follow users + scroll + watch stories" automation
+4. Copy the **ID** from the URL or automation details
+5. Add to `.env`:
+   ```
+   GEELARK_FOLLOW_TEMPLATE_ID=your_template_id_here
+   ```
+
+#### 2. Configure Accounts in `.env`
+
+```env
+# Account 1 - States, M2, M3 tags
+GEELARK1_APP_ID=your_app_id
+GEELARK1_API_KEY=your_api_key
+GEELARK1_AUTH_TOKEN=your_auth_token
+GEELARK1_SPREADSHEET_ID=google_sheet_id_for_usernames
+GEELARK1_SHEET_NAME=Sheet1
+GEELARK1_TAGS=States:18-21,M2:21-23,M3:01-02
+
+# Account 2 - Ashley tag
+GEELARK2_APP_ID=...
+GEELARK2_TAGS=Ashley:19-23
+
+# Account 3 - Summer, Dani tags  
+GEELARK3_APP_ID=...
+GEELARK3_TAGS=Summer:18-21,Dani:21-01
+```
+
+**Tag Format:** `TagName:StartHour-EndHour`
+- Example: `States:18-21` = Schedule phones with "States" tag between 6 PM - 9 PM
+- Overnight: `M3:23-01` = 11 PM - 1 AM (next day)
+
+### Usage
+
+#### Schedule Follow Tasks
+
+```bash
+# Schedule for tomorrow (default)
+python run_follow_scheduler.py
+
+# Schedule for specific date
+python run_follow_scheduler.py --date 2025-01-20
+
+# Dry run - see what would be scheduled
+python run_follow_scheduler.py --dry-run
+
+# Verbose logging
+python run_follow_scheduler.py -v
+```
+
+#### Check Task Statuses
+
+```bash
+# Query most recent tasks
+python query_follow_tasks.py
+
+# Query specific task file
+python query_follow_tasks.py --file logs/follow_tasks_20250120.json
+```
+
+### How It Works
+
+1. **For each account:**
+   - Reads usernames from Google Sheet
+   - Gets phones by tag from GeeLark API
+
+2. **For each tag:**
+   - Parses time window (e.g., 18-21)
+   - Distributes usernames across phones
+   - Uploads usernames to phone environment (for `envRandom`)
+
+3. **Schedules custom tasks:**
+   - Random time within tag's window
+   - Task appears in GeeLark > Automation > Logs
+   - Uses Custom Flow template (envRandom reads usernames)
+
+### Task Status Codes
+
+| Code | Status | Description |
+|------|--------|-------------|
+| 1 | Waiting | Task scheduled, not started |
+| 2 | In Progress | Currently running |
+| 3 | Completed | Successfully finished |
+| 4 | Failed | Task failed |
+| 7 | Cancelled | Task was cancelled |
+
+### Files
+
+| File | Description |
+|------|-------------|
+| `geelark_api.py` | GeeLark API client with all methods |
+| `follower_scheduler.py` | Main scheduling logic |
+| `run_follow_scheduler.py` | CLI entry point |
+| `query_follow_tasks.py` | Query task statuses |
+
+---
 
 ## 🎯 Next Steps
 

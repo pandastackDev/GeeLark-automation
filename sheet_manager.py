@@ -167,11 +167,19 @@ class GoogleSheetManager(GoogleSheetReader):
             )
 
             total = len(data)
-            new_count = len([r for r in data if r.get("status", "").upper() == "NEW"])
-            used_count = len([r for r in data if r.get("status", "").upper() == "USED"])
-            reserved_count = len(
-                [r for r in data if r.get("status", "").upper() == "RESERVED"]
-            )
+            
+            # Check if status column exists
+            has_status = any('status' in str(r.keys()).lower() for r in data[:1]) if data else False
+            
+            if has_status:
+                new_count = len([r for r in data if str(r.get("status", r.get("Status", ""))).strip().upper() in ["NEW", ""]])
+                used_count = len([r for r in data if str(r.get("status", r.get("Status", ""))).strip().upper() == "USED"])
+                reserved_count = len([r for r in data if str(r.get("status", r.get("Status", ""))).strip().upper() == "RESERVED"])
+            else:
+                # No status column - all are available
+                new_count = total
+                used_count = 0
+                reserved_count = 0
 
             return {
                 "total": total,
@@ -179,6 +187,7 @@ class GoogleSheetManager(GoogleSheetReader):
                 "used": used_count,
                 "reserved": reserved_count,
                 "available_percentage": (new_count / total * 100) if total > 0 else 0,
+                "has_status_column": has_status
             }
         except Exception as e:
             logger.error(f"Failed to get sheet stats: {e}")
