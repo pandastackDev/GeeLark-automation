@@ -78,73 +78,141 @@ class GoogleSheetManager(GoogleSheetReader):
             )
 
             values = result.get("values", [])
+
+            # If no values or no header row, create header row
+            if not values or not any(cell for cell in values[0]):
+                headers = ["username", "status", "used_at", "phoneTag"]
+                self.service.spreadsheets().values().update(
+                    spreadsheetId=self.spreadsheet_id,
+                    range=f"{sheet_name}!A1:D1",
+                    valueInputOption="RAW",
+                    body={"values": [headers]},
+                ).execute()
+
+                # Re-read sheet values after creating headers
+                result = (
+                    self.service.spreadsheets()
+                    .values()
+                    .get(spreadsheetId=self.spreadsheet_id, range=sheet_name)
+                    .execute()
+                )
+                values = result.get("values", [])
+
             if not values:
                 return False
 
             headers = values[0]
 
-            # Find column indices
-            username_col = headers.index("username") if "username" in headers else 0
-            status_col = headers.index("status") if "status" in headers else -1
-            used_at_col = headers.index("used_at") if "used_at" in headers else -1
-            phone_col = headers.index("phoneTag") if "phoneTag" in headers else -1
+            # Normalize header names for lookup
+            norm_headers = [h.strip() if isinstance(h, str) else h for h in headers]
 
+            # Find column indices (fall back to defaults)
+            username_col = norm_headers.index("username") if "username" in norm_headers else 0
+            status_col = norm_headers.index("status") if "status" in norm_headers else -1
+            used_at_col = norm_headers.index("used_at") if "used_at" in norm_headers else -1
+            phone_col = norm_headers.index("phoneTag") if "phoneTag" in norm_headers else -1
+
+            # If status column missing, append it to header row
+            header_updates = []
             if status_col == -1:
-                logger.error("No 'status' column found in sheet")
-                return False
+                headers.append("status")
+                header_updates.append({"range": f"{sheet_name}!A1:{self._col_to_letter(len(headers))}1", "values": [headers]})
+                status_col = len(headers) - 1
+
+            if used_at_col == -1:
+                headers.append("used_at")
+                header_updates.append({"range": f"{sheet_name}!A1:{self._col_to_letter(len(headers))}1", "values": [headers]})
+                used_at_col = len(headers) - 1
+
+            if phone_col == -1:
+                headers.append("phoneTag")
+                header_updates.append({"range": f"{sheet_name}!A1:{self._col_to_letter(len(headers))}1", "values": [headers]})
+                phone_col = len(headers) - 1
+
+            if header_updates:
+                self.service.spreadsheets().values().batchUpdate(
+                    spreadsheetId=self.spreadsheet_id, body={"valueInputOption": "RAW", "data": header_updates}
+                ).execute()
+
+                # Re-read values and headers after header update
+                result = (
+                    self.service.spreadsheets()
+                    .values()
+                    .get(spreadsheetId=self.spreadsheet_id, range=sheet_name)
+                    .execute()
+                )
+                values = result.get("values", [])
+                headers = values[0]
 
             # Prepare updates
             updates = []
+            append_rows = []
             current_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-            for row_idx, row in enumerate(
-                values[1:], start=2
-            ):  # Start at row 2 (skip header)
-                if row_idx - 1 >= len(values) - 1:
-                    break
+            # Map existing usernames to row index for quick lookup
+            existing_map = {}
+            for row_idx, row in enumerate(values[1:], start=2):
+                uname = ""
+                try:
+                    uname = row[username_col] if username_col < len(row) else ""
+                except Exception:
+                    uname = ""
+                if uname:
+                    existing_map[str(uname)] = row_idx
 
-                current_username = row[username_col] if username_col < len(row) else ""
-
-                if current_username in usernames:
+            for uname in usernames:
+                if uname in existing_map:
+                    row_idx = existing_map[uname]
                     # Update status
-                    updates.append(
-                        {
-                            "range": f"{sheet_name}!{self._col_to_letter(status_col + 1)}{row_idx}",
-                            "values": [["USED"]],
-                        }
-                    )
+                    updates.append({
+                        "range": f"{sheet_name}!{self._col_to_letter(status_col + 1)}{row_idx}",
+                        "values": [["USED"]],
+                    })
 
-                    # Update used_at if column exists
+                    # Update used_at
+                    updates.append({
+                        "range": f"{sheet_name}!{self._col_to_letter(used_at_col + 1)}{row_idx}",
+                        "values": [[current_time]],
+                    })
+
+                    # Update phoneTag
+                    updates.append({
+                        "range": f"{sheet_name}!{self._col_to_letter(phone_col + 1)}{row_idx}",
+                        "values": [[phone_tag]],
+                    })
+                else:
+                    # Append a new row for usernames not present
+                    row_vals = [None] * max(len(headers), 4)
+                    row_vals[username_col] = uname
+                    # set status, used_at, phone where possible
+                    if status_col != -1:
+                        row_vals[status_col] = "USED"
                     if used_at_col != -1:
-                        updates.append(
-                            {
-                                "range": f"{sheet_name}!{self._col_to_letter(used_at_col + 1)}{row_idx}",
-                                "values": [[current_time]],
-                            }
-                        )
-
-                    # Update phoneTag if column exists
+                        row_vals[used_at_col] = current_time
                     if phone_col != -1:
-                        updates.append(
-                            {
-                                "range": f"{sheet_name}!{self._col_to_letter(phone_col + 1)}{row_idx}",
-                                "values": [[phone_tag]],
-                            }
-                        )
+                        row_vals[phone_col] = phone_tag
 
-            # Batch update
+                    append_rows.append(row_vals)
+
+            # Execute batch update and append if needed
             if updates:
                 body = {"valueInputOption": "RAW", "data": updates}
                 self.service.spreadsheets().values().batchUpdate(
                     spreadsheetId=self.spreadsheet_id, body=body
                 ).execute()
 
-                logger.info(
-                    f"Marked {len(usernames)} usernames as USED for {phone_tag}"
-                )
-                return True
+            if append_rows:
+                self.service.spreadsheets().values().append(
+                    spreadsheetId=self.spreadsheet_id,
+                    range=sheet_name,
+                    valueInputOption="RAW",
+                    insertDataOption="INSERT_ROWS",
+                    body={"values": append_rows},
+                ).execute()
 
-            return False
+            total_marked = len(updates) // 3 + len(append_rows)
+            logger.info(f"Marked {total_marked} usernames as USED for {phone_tag}")
+            return True
 
         except Exception as e:
             logger.error(f"Failed to mark usernames as used: {e}")

@@ -40,6 +40,10 @@ GEELARK1_TAGS=States:18-21,M2:21-23,M3:01-02
 GEELARK1_FLOW_ID=your_flow_id  # Get from get_flow_id.py
 
 # Add more accounts as GEELARK2_*, GEELARK3_*, etc.
+
+# Scheduled Tasks Tracking Sheet
+SCHEDULED_TASKS_SHEET_ID=your_tracking_sheet_id
+SCHEDULED_TASKS_SHEET_NAME=Sheet1
 ```
 
 ### 3. Get Flow ID
@@ -66,6 +70,9 @@ python main.py --stats
 
 # Check task status
 python main.py --status
+
+# Test scheduled tasks sheet integration
+python test_scheduled_tasks_sheet.py
 ```
 
 ## 📁 Project Structure
@@ -85,18 +92,37 @@ python main.py --status
 
 ## 📋 Google Sheets Setup
 
-Your username sheet should have at least a `username` column:
+### Username Pool Sheets (per account)
 
-| username    | status | used_at    | phoneTag |
-|-------------|--------|------------|----------|
-| cooluser123 | NEW    |            |          |
-| awesome456  | NEW    |            |          |
-| great789    | USED   | 2026-01-22 | States   |
+Each account has its own username pool sheet:
+
+| username    |
+|-------------|
+| cooluser123 |
+| awesome456  |
+| great789    |
 
 - **username**: Instagram username to follow (required)
-- **status**: NEW (available) or USED (optional, for tracking)
-- **used_at**: When the username was used (auto-filled)
-- **phoneTag**: Which phone tag used this username (auto-filled)
+- Usernames are pulled from these sheets and assigned to phones
+
+### Scheduled Tasks Sheet (tracking)
+
+The system uses a separate sheet to track which usernames were assigned to which phones:
+
+**Sheet ID**: Set in `.env` as `SCHEDULED_TASKS_SHEET_ID`
+
+| username    | status | used_at             | phoneTag            |
+|-------------|--------|---------------------|---------------------|
+| cooluser123 | USED   | 2026-01-22 18:35:00 | phone 204 (States)  |
+| awesome456  | USED   | 2026-01-22 18:35:00 | phone 204 (States)  |
+| great789    | USED   | 2026-01-22 21:42:00 | phone 205 (M2)      |
+
+- **username**: The Instagram username assigned
+- **status**: USED (auto-filled when task is scheduled)
+- **used_at**: Timestamp when assigned (auto-filled)
+- **phoneTag**: Phone name and tag that received this username (auto-filled)
+
+This sheet is automatically created/populated when you run the scheduler.
 
 Share the sheet with your service account:
 `google-sheets-reader@pitch-invest-483611.iam.gserviceaccount.com`

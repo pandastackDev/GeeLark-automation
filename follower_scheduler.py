@@ -45,6 +45,12 @@ class FollowerScheduler:
         self.credentials_file = config.CREDENTIALS_FILE
         self.created_tasks = []
         
+        # Initialize sheet manager for scheduled tasks tracking
+        self.scheduled_tasks_sheet = GoogleSheetManager(
+            config.SCHEDULED_TASKS_SHEET_ID,
+            self.credentials_file
+        )
+        
     def get_random_time_in_window(self, base_date, start_hour: int, end_hour: int) -> int:
         """
         Get random timestamp within time window
@@ -284,20 +290,16 @@ class FollowerScheduler:
                     task_id = task_result.get("task_id")
                     logger.info(f"     ✓ Task ID: {task_id}")
                     
-                    # Mark usernames as USED in Google Sheet
+                    # Record scheduled task with assigned usernames in SCHEDULED_TASKS_SHEET
                     try:
-                        sheet_manager = GoogleSheetManager(
-                            account_config.get("spreadsheet_id"),
-                            self.credentials_file
-                        )
-                        sheet_manager.mark_usernames_used(
-                            sheet_name=account_config.get("sheet_name", "Sheet1"),
+                        self.scheduled_tasks_sheet.mark_usernames_used(
+                            sheet_name=config.SCHEDULED_TASKS_SHEET_NAME,
                             usernames=phone_usernames,
-                            phone_tag=tag_name
+                            phone_tag=f"{phone_name} ({tag_name})"
                         )
-                        logger.info(f"     ✓ Marked {len(phone_usernames)} usernames as USED")
+                        logger.info(f"     ✓ Recorded {len(phone_usernames)} usernames to scheduled tasks sheet")
                     except Exception as e:
-                        logger.warning(f"     ⚠ Could not mark usernames as used: {e}")
+                        logger.warning(f"     ⚠ Could not record to scheduled tasks sheet: {e}")
                     
                     task_info = {
                         "task_id": task_id,
