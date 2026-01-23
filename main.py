@@ -449,6 +449,9 @@ def run_cli():
     from follower_scheduler import FollowerScheduler
     from sheet_manager import GoogleSheetManager
     from geelark_api import GeeLarkAPI
+    from query_follow_tasks import sync_task_statuses
+    import threading
+    import time
     
     parser = argparse.ArgumentParser(
         description="GeeLark Follow Task Automation",
@@ -598,6 +601,37 @@ Examples:
     except Exception as e:
         logger.exception(f"Error running scheduler: {e}")
         sys.exit(1)
+
+    # If scheduling for today, start a background sync loop to update task statuses periodically
+    if args.today:
+        stop_event = threading.Event()
+
+        def _sync_loop():
+            logger.info("Starting sync loop: will run every %s seconds", config.POLL_INTERVAL_SECONDS)
+            while not stop_event.is_set():
+                try:
+                    sync_task_statuses(tasks=None, dry_run=False)
+                except Exception as e:
+                    logger.error("Error during sync loop: %s", e)
+                # Wait with ability to stop early
+                for _ in range(int(config.POLL_INTERVAL_SECONDS)):
+                    if stop_event.is_set():
+                        break
+                    time.sleep(1)
+            logger.info("Sync loop stopped")
+
+        t = threading.Thread(target=_sync_loop, daemon=True)
+        t.start()
+
+        try:
+            print("\n🔁 Sync loop started. Press Ctrl+C to stop and exit.")
+            while True:
+                time.sleep(1)
+        except KeyboardInterrupt:
+            print("\nStopping sync loop...")
+            stop_event.set()
+            t.join(timeout=5)
+            print("Stopped.")
 
 
 if __name__ == "__main__":

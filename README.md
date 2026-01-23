@@ -96,14 +96,25 @@ python test_scheduled_tasks_sheet.py
 
 Each account has its own username pool sheet:
 
-| username    |
-|-------------|
-| cooluser123 |
-| awesome456  |
-| great789    |
+| username    | status | used_at             | phoneTag            |
+|-------------|--------|---------------------|---------------------|
+| cooluser123 | NEW    |                     |                     |
+| awesome456  | NEW    |                     |                     |
+| great789    | USED   | 2026-01-22 18:35:00 | phone 204 (States)  |
 
+**Columns:**
 - **username**: Instagram username to follow (required)
-- Usernames are pulled from these sheets and assigned to phones
+- **status**: NEW (available) or USED (already scheduled)
+- **used_at**: Timestamp when username was used (auto-filled)
+- **phoneTag**: Which phone used this username (auto-filled)
+
+**Important:** When adding new usernames, always set status to "NEW" in column B.
+
+The scheduler will:
+1. Read only usernames with status = "NEW"
+2. Create tasks for GeeLark phones
+3. Automatically update status to "USED"
+4. Record timestamp and phone information
 
 ### Scheduled Tasks Sheet (tracking)
 
@@ -129,11 +140,12 @@ Share the sheet with your service account:
 
 ## 🔧 How It Works
 
-1. **Reads usernames** from Google Sheets (only NEW status)
+1. **Reads usernames** from Google Sheets (only status = NEW)
 2. **Distributes usernames** across phones with matching tags
 3. **Schedules tasks** at random times within configured windows
 4. **Tasks appear** in GeeLark > Automation > Logs
-5. **Marks usernames** as USED in Google Sheets
+5. **Marks usernames as USED** in both the account's username pool sheet AND the scheduled tasks tracking sheet
+6. **Records metadata**: timestamp, phone name, and tag information
 
 ## ⏰ Time Window Configuration
 

@@ -6,6 +6,8 @@ This module handles:
 - Uploading usernames to phone environment variables
 - Creating custom automation tasks that appear in GeeLark Logs
 - Random time scheduling within time windows
+- Atomic username reservation to prevent duplicate assignments
+- TEST_MODE for safe testing
 
 Usage:
     from follower_scheduler import FollowerScheduler
@@ -16,6 +18,7 @@ import os
 import json
 import random
 import logging
+import time
 from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Tuple
 
@@ -45,11 +48,20 @@ class FollowerScheduler:
         self.credentials_file = config.CREDENTIALS_FILE
         self.created_tasks = []
         
+        # Safety configuration
+        self.test_mode = config.TEST_MODE
+        self.test_phone_count = config.TEST_PHONE_COUNT
+        self.usernames_per_phone = config.USERNAMES_PER_PHONE
+        self.min_schedule_interval = config.MIN_SCHEDULE_INTERVAL_SECONDS
+        
         # Initialize sheet manager for scheduled tasks tracking
         self.scheduled_tasks_sheet = GoogleSheetManager(
             config.SCHEDULED_TASKS_SHEET_ID,
             self.credentials_file
         )
+        
+        if self.test_mode:
+            logger.warning("⚠️  TEST MODE ENABLED - Will only process {} phone(s)".format(self.test_phone_count))
         
     def get_random_time_in_window(self, base_date, start_hour: int, end_hour: int) -> int:
         """
@@ -86,65 +98,27 @@ class FollowerScheduler:
         parts = window_str.split("-")
         return int(parts[0]), int(parts[1])
     
-    def get_usernames_from_sheet(self, spreadsheet_id: str, sheet_name: str) -> List[str]:
+    def get_usernames_from_sheet(self, spreadsheet_id: str, sheet_name: str, count: int) -> List[Dict]:
         """
-        Get unused usernames from Google Sheet
+        Get NEW usernames from Google Sheet (no header structure)
         
-        Looks for usernames with status = NEW, empty status, or no status column.
-        If no 'status' column exists, all usernames are considered available.
+        Sheet structure:
+        Column A: Username
+        Column B: Status (NEW/PENDING/USED)
         
         Args:
             spreadsheet_id: Google Sheet ID
             sheet_name: Sheet/tab name
+            count: Number of usernames to get
             
         Returns:
-            List of usernames
+            List of dicts with 'username', 'row', 'status'
         """
         try:
             sheet_manager = GoogleSheetManager(spreadsheet_id, self.credentials_file)
+            usernames = sheet_manager.get_new_usernames(sheet_name, count)
             
-            # Read all data from the sheet
-            data = sheet_manager.read_sheet_with_service_account(self.credentials_file, sheet_name)
-            
-            if not data:
-                logger.warning("No data found in sheet")
-                return []
-            
-            # Check if 'status' column exists
-            first_row = data[0] if data else {}
-            has_status_column = 'status' in first_row or 'Status' in first_row
-            
-            # Extract usernames
-            usernames = []
-            for row in data:
-                # If status column exists, only get NEW or empty status
-                if has_status_column:
-                    status = str(row.get("status", row.get("Status", ""))).strip().upper()
-                    if status and status not in ["NEW", ""]:
-                        continue  # Skip USED, RESERVED, etc.
-                
-                # Get username from various possible column names
-                username = None
-                for key in ["username", "Username", "USERNAME", "user", "User"]:
-                    if key in row and row[key]:
-                        username = row[key]
-                        break
-                
-                # If no named column found, try first column
-                if not username and row:
-                    values = [v for v in row.values() if v]
-                    if values:
-                        username = values[0]
-                
-                if username:
-                    username = str(username).strip()
-                    if username.startswith("@"):
-                        username = username[1:]
-                    # Skip header-like values
-                    if username and username.lower() not in ["username", "user", ""]:
-                        usernames.append(username)
-            
-            logger.info(f"Loaded {len(usernames)} available usernames from Google Sheet")
+            logger.info(f"Loaded {len(usernames)} NEW usernames from {sheet_name}")
             return usernames
             
         except Exception as e:
@@ -192,18 +166,6 @@ class FollowerScheduler:
             app_id=account_config.get("app_id")
         )
         
-        # Get usernames from Google Sheet
-        usernames = self.get_usernames_from_sheet(
-            spreadsheet_id=account_config.get("spreadsheet_id"),
-            sheet_name=account_config.get("sheet_name", "Sheet1")
-        )
-        
-        if not usernames:
-            logger.warning(f"No usernames found for account {account_id}")
-            return []
-        
-        logger.info(f"Usernames available: {len(usernames)}")
-        
         # Get tags for this account
         tags = account_config.get("tags", [])
         
@@ -212,7 +174,12 @@ class FollowerScheduler:
             return []
         
         account_tasks = []
-        username_idx = 0
+        
+        # Initialize account sheet manager for username operations
+        account_sheet = GoogleSheetManager(
+            spreadsheet_id=account_config.get("spreadsheet_id"),
+            credentials_path=self.credentials_file
+        )
         
         # Process each tag
         for tag_config in tags:
@@ -230,92 +197,152 @@ class FollowerScheduler:
             
             logger.info(f"Phones with tag '{tag_name}': {len(phones)}")
             
+            # Apply TEST_MODE phone limit
+            if self.test_mode and len(phones) > self.test_phone_count:
+                original_count = len(phones)
+                phones = phones[:self.test_phone_count]
+                logger.warning(f"⚠️  TEST MODE: Limited to {len(phones)} phones (from {original_count})")
+            
             # Parse time window
             start_hour, end_hour = self.parse_time_window(time_window)
             
-            # Calculate usernames per phone
-            remaining_usernames = len(usernames) - username_idx
-            usernames_per_phone = max(1, remaining_usernames // len(phones))
+            # Enforce USERNAMES_PER_PHONE (typically 1 for safety)
+            usernames_per_phone = self.usernames_per_phone
             
-            logger.info(f"Usernames per phone: ~{usernames_per_phone}")
+            logger.info(f"Usernames per phone: {usernames_per_phone} (fixed)")
             
             # Schedule each phone
-            for phone in phones:
-                if username_idx >= len(usernames):
-                    logger.warning("No more usernames available")
-                    break
-                
+            for phone_idx, phone in enumerate(phones):
                 phone_id = phone.get("id")
                 phone_name = phone.get("serialName") or phone.get("name", "Unknown")
                 
-                # Get usernames for this phone
-                phone_usernames = usernames[username_idx:username_idx + usernames_per_phone]
-                username_idx += usernames_per_phone
-                
-                if not phone_usernames:
-                    continue
-                
                 logger.info(f"\n  📱 {phone_name} ({phone_id})")
-                logger.info(f"     Usernames: {len(phone_usernames)}")
                 
-                # Upload usernames to phone's remark field (for ${_ENV_REMARK_})
-                remark_result = api.upload_usernames_to_phone(
-                    phone_id=phone_id,
-                    usernames=phone_usernames
+                # STEP 1: Get NEW username from account sheet
+                username_data_list = account_sheet.get_new_usernames(
+                    sheet_name=account_config.get("sheet_name", "Sheet1"),
+                    count=self.usernames_per_phone
                 )
                 
-                if remark_result.get("success"):
-                    logger.info(f"     ✓ Uploaded {len(phone_usernames)} usernames to phone remark")
-                else:
-                    logger.warning(f"     ⚠ Could not upload usernames: {remark_result.get('error')}")
-                    # Continue anyway - phone might already have usernames
+                if not username_data_list:
+                    logger.error(f"     ✗ No NEW usernames available")
+                    continue
                 
-                # Get scheduled time
+                username_data = username_data_list[0]  # Get first username
+                username = username_data["username"]
+                username_row = username_data["row"]
+                
+                logger.info(f"     Username assigned: {username} (Row {username_row})")
+                
+                # STEP 2: Mark username as PENDING in account sheet
+                try:
+                    account_sheet.update_username_status(
+                        sheet_name=account_config.get("sheet_name", "Sheet1"),
+                        row_number=username_row,
+                        new_status="PENDING"
+                    )
+                    logger.info(f"     ✓ Marked username as PENDING in account sheet")
+                except Exception as e:
+                    logger.error(f"     ✗ Failed to mark PENDING: {e}")
+                    continue
+                
+                # STEP 3: Upload username to phone's remark field (for ${_ENV_REMARK_})
+                remark_result = api.upload_usernames_to_phone(
+                    phone_id=phone_id,
+                    usernames=[username]
+                )
+                
+                if not remark_result.get("success"):
+                    logger.error(f"     ✗ Failed to upload username: {remark_result.get('error')}")
+                    # Rollback: Mark username back as NEW
+                    account_sheet.update_username_status(
+                        sheet_name=account_config.get("sheet_name", "Sheet1"),
+                        row_number=username_row,
+                        new_status="NEW"
+                    )
+                    continue
+                
+                logger.info(f"     ✓ Uploaded username to phone remark")
+                
+                # STEP 4: Get scheduled time
                 scheduled_time = self.get_random_time_in_window(schedule_date, start_hour, end_hour)
                 scheduled_str = datetime.fromtimestamp(scheduled_time).strftime('%Y-%m-%d %H:%M')
                 
-                logger.info(f"     Scheduled: {scheduled_str}")
+                logger.info(f"     Scheduled for: {scheduled_str}")
                 
-                # Create the task
-                task_name = f"[{tag_name}] Follow users + scroll + watch stories"
+                # STEP 5: Create the GeeLark task
+                task_name = f"[{tag_name}] Follow {username}"
+                
+                if self.test_mode:
+                    logger.warning(f"     ⚠️  TEST MODE: Creating task (verify in GeeLark Logs)")
                 
                 task_result = api.create_custom_task(
                     phone_id=phone_id,
-                    flow_id=account_flow_id,  # Use account-specific flow ID
+                    flow_id=account_flow_id,
                     schedule_at=scheduled_time,
                     name=task_name
                 )
                 
-                if task_result.get("success"):
-                    task_id = task_result.get("task_id")
-                    logger.info(f"     ✓ Task ID: {task_id}")
-                    
-                    # Record scheduled task with assigned usernames in SCHEDULED_TASKS_SHEET
-                    try:
-                        self.scheduled_tasks_sheet.mark_usernames_used(
-                            sheet_name=config.SCHEDULED_TASKS_SHEET_NAME,
-                            usernames=phone_usernames,
-                            phone_tag=f"{phone_name} ({tag_name})"
-                        )
-                        logger.info(f"     ✓ Recorded {len(phone_usernames)} usernames to scheduled tasks sheet")
-                    except Exception as e:
-                        logger.warning(f"     ⚠ Could not record to scheduled tasks sheet: {e}")
-                    
-                    task_info = {
-                        "task_id": task_id,
-                        "account_id": account_id,
-                        "phone_id": phone_id,
-                        "phone_name": phone_name,
-                        "tag": tag_name,
-                        "scheduled_at": scheduled_time,
-                        "scheduled_str": scheduled_str,
-                        "usernames_count": len(phone_usernames),
-                        "usernames": phone_usernames
-                    }
-                    account_tasks.append(task_info)
-                    self.created_tasks.append(task_info)
-                else:
-                    logger.error(f"     ✗ Failed: {task_result.get('error')}")
+                if not task_result.get("success"):
+                    logger.error(f"     ✗ Task creation failed: {task_result.get('error')}")
+                    # Rollback: Mark username back as NEW
+                    account_sheet.update_username_status(
+                        sheet_name=account_config.get("sheet_name", "Sheet1"),
+                        row_number=username_row,
+                        new_status="NEW"
+                    )
+                    continue
+                
+                task_id = task_result.get("task_id")
+                logger.info(f"     ✓ Task created - ID: {task_id}")
+                
+                # STEP 6: Update username status to USED in account sheet
+                try:
+                    account_sheet.update_username_status(
+                        sheet_name=account_config.get("sheet_name", "Sheet1"),
+                        row_number=username_row,
+                        new_status="USED"
+                    )
+                    logger.info(f"     ✓ Marked username as USED in account sheet")
+                except Exception as e:
+                    logger.warning(f"     ⚠ Could not mark username as USED: {e}")
+                
+                # STEP 7: Log to Scheduled Tasks Daily sheet
+                try:
+                    self.scheduled_tasks_sheet.log_scheduled_task(
+                        phone_id=phone_id,
+                        date=datetime.now().strftime('%Y-%m-%d'),
+                        time_utc=scheduled_str.split(' ')[1] if ' ' in scheduled_str else scheduled_str,
+                        phone_tag=tag_name,
+                        username=username,
+                        account_id=str(account_id),
+                        automation_id="follow_usernames_task",
+                        status="PENDING",
+                        task_id=task_id
+                    )
+                    logger.info(f"     ✓ Logged to scheduled tasks sheet")
+                except Exception as e:
+                    logger.warning(f"     ⚠ Could not log to scheduled tasks sheet: {e}")
+                
+                # Store task info
+                task_info = {
+                    "task_id": task_id,
+                    "account_id": account_id,
+                    "phone_id": phone_id,
+                    "phone_name": phone_name,
+                    "tag": tag_name,
+                    "scheduled_at": scheduled_time,
+                    "scheduled_str": scheduled_str,
+                    "username": username,
+                    "username_row": username_row
+                }
+                account_tasks.append(task_info)
+                self.created_tasks.append(task_info)
+                
+                # Add delay between tasks to avoid rate limiting
+                if phone_idx < len(phones) - 1:
+                    time.sleep(self.min_schedule_interval)
+                    logger.debug(f"     Waiting {self.min_schedule_interval}s before next task...")
         
         logger.info(f"\n✓ Created {len(account_tasks)} tasks for account {account_id}")
         return account_tasks
@@ -356,7 +383,11 @@ class FollowerScheduler:
         logger.info("\n" + "=" * 70)
         logger.info("SUMMARY")
         logger.info("=" * 70)
+        if self.test_mode:
+            logger.warning("⚠️  TEST MODE was active - Limited phone processing")
         logger.info(f"Total tasks created: {len(self.created_tasks)}")
+        total_usernames = len(self.created_tasks)  # One username per task
+        logger.info(f"Total usernames assigned: {total_usernames}")
         
         # Group by account
         by_account = {}

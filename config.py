@@ -53,6 +53,14 @@ SCHEDULE_SECOND = int(os.getenv("SCHEDULE_SECOND", "0"))
 MAX_PHONES = int(os.getenv("MAX_PHONES", "50"))
 AUTOMATION_ID = os.getenv("AUTOMATION_ID", "follow_usernames_task")
 
+# Safety Configuration
+TEST_MODE = os.getenv("TEST_MODE", "false").lower() == "true"
+TEST_PHONE_COUNT = int(os.getenv("TEST_PHONE_COUNT", "1"))
+USERNAMES_PER_PHONE = int(os.getenv("USERNAMES_PER_PHONE", "1"))
+VERIFY_TASK_SUCCESS = os.getenv("VERIFY_TASK_SUCCESS", "true").lower() == "true"
+MIN_SCHEDULE_INTERVAL_SECONDS = int(os.getenv("MIN_SCHEDULE_INTERVAL_SECONDS", "5"))
+POLL_INTERVAL_SECONDS = int(os.getenv("POLL_INTERVAL_SECONDS", "120"))
+
 # Database Configuration
 DATABASE_PATH = os.getenv("DATABASE_PATH", "scheduler.db")
 
