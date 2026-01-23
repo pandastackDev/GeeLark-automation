@@ -25,3 +25,5 @@ yarn-error.log*
 *.env.example
 __pycache__
 pitch-invest-483611-69c366c1e0c9.json
+.venv/
+venv/
